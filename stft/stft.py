@@ -4,7 +4,7 @@ import os,sys
 sys.path.append(os.path.curdir)
 import function
 import numpy
-import matplotlib as plt
+import matplotlib.pyplot as plt  
 from FFT.fft_ana import get_amplitude_spectrum
 
 
@@ -22,37 +22,31 @@ if __name__ == "__main__":
 
         # 短时傅里叶变换
         # 取帧
-        frame_length = 100  # 设置帧长
-        hop_size = 50  # 设置帧移
+        frame_length = 20000   # 设置帧长
+        hop_size = 5000  # 设置帧移
         frame_begin_idx = 0
         frame_end_idx = frame_begin_idx + frame_length
         frame_group = []
         undeal_data_num = len(vib_data) - frame_length
-        time_list = []
+        time_list = [0]
         time = 0
-        while(undeal_data_num > hop_size):
+        while(True):
             frame_group.append(vib_data[frame_begin_idx : frame_end_idx])
             frame_begin_idx += hop_size
             frame_end_idx += hop_size
+            if frame_end_idx > len(vib_data):
+                break
             time += d*hop_size
             time_list.append(time)
-            undeal_data_num = len(vib_data) -  hop_size*len(frame_group) + frame_length
+            undeal_data_num = len(vib_data) -  hop_size*len(frame_group)
 
-        if undeal_data_num > 0:
-            # 1. 提取剩余的残缺数据
-            last_frame = vib_data[-1*(undeal_data_num + hop_size):]
+        # if undeal_data_num > 0:
+        #     # 1. 提取剩余的残缺数据
+        #     last_frame = vib_data[-1*(undeal_data_num):]
             
-            # 2. 计算需要补零的长度
-            pad_length = frame_length - len(last_frame)
-            
-            # 3. 使用 numpy.pad 或 concatenate 进行补零
-            # 这里假设 vib_data 是列表，我们先转成 numpy 数组处理，再转回列表（或者保持为数组）
-            import numpy as np
-            last_frame_padded = np.pad(np.array(last_frame), (0, pad_length), mode='constant')
-            
-            # 4. 将补齐后的最后一帧加入列表
-            frame_group.append(last_frame_padded)
-            time_list.append(time)
+        #     # 4. 将补齐后的最后一帧加入列表
+        #     frame_group.append(last_frame)
+        #     time_list.append(time)
 
         # 对每一帧进行快速傅里叶变换
         stft_group = []
@@ -60,43 +54,41 @@ if __name__ == "__main__":
             freqs, mag = get_amplitude_spectrum(frame, d, "hann")
             stft_group.append([freqs, mag])
                 
-
-        freqs_axis = stft_group[0][0] 
-
-        # 提取所有帧的幅值，并转换为 dB 尺度
-        # 列表推导式：遍历 stft_group，取出每个子列表的第二个元素(mag)
-        mag_linear = [item[1] for item in stft_group]
-
-        # 将列表转换为二维 ndarray，形状为 (num_frames, freq_bins)
-        mag_matrix = numpy.array(mag_linear)
-
-        # 转换为 dB (加上 1e-12 防止 log(0) 报错)
-        magnitude_db = 20 * numpy.log10(mag_matrix + 1e-12)
-
-        # 2. 准备时间轴
-        # 你的 time_list 已经记录了每一帧的时间点
+        # ==========================================
+        # 瀑布图（时频图）绘制代码
+        # ==========================================
+        
+        # 1. 提取频率轴（假设每帧 FFT 后的频率点数一致，取第一帧的即可）
+        freqs_axis = stft_group[0][0]
+        
+        # 2. 提取幅值并转换为二维矩阵
+        # 使用列表推导式提取所有 mag，并用 numpy.array 转换为 (num_frames, freq_bins) 的矩阵
+        mag_matrix = numpy.array([item[1] for item in stft_group])
+        
+        # 3. 转换为 dB 尺度（振动信号动态范围大，用 dB 显示更清晰）
+        # 加上 1e-12 是为了防止 log10(0) 产生 -inf 导致绘图报错
+        # mag_db = 20 * numpy.log10(mag_matrix + 1e-12)
+        
+        # 4. 准备时间轴
         time_axis = numpy.array(time_list)
 
-        # 3. 绘制瀑布图 (二维热力图形式)
-        plt.figure(figsize=(12, 6))
+        X_time, Y_freq = numpy.meshgrid(time_axis, freqs_axis, indexing='ij')
 
-        # 注意：pcolormesh 需要的 C 矩阵形状是 (len(Y), len(X))
-        # 我们的 magnitude_db 目前是 (num_frames, freq_bins)，也就是 (时间, 频率)
-        # 所以需要转置 (.T) 变成 (freq_bins, num_frames)
-        im = plt.pcolormesh(time_axis, freqs_axis, magnitude_db.T, 
-                            shading='gouraud', cmap='jet', vmin=-80, vmax=0)
+        # 绘制曲面，设置颜色映射和去除边缘线以提升渲染速度
+        # 3. 绘制三维曲面
+        fig = plt.figure(figsize=(12, 8))
+        ax = fig.add_subplot(111, projection='3d')
+        surf = ax.plot_surface(X_time, Y_freq, mag_matrix)
 
-        plt.title('STFT Waterfall Spectrogram')
-        plt.xlabel('Time (s)')
-        plt.ylabel('Frequency (Hz)')
-        plt.colorbar(im, label='Amplitude (dB)')
+        # 4. 设置坐标轴与视角
+        ax.set_xlabel('Time (s)')
+        ax.set_ylabel('Frequency (Hz)')
+        ax.set_zlabel('Amplitude (dB)')
+        ax.set_title('3D Waterfall Spectrogram (Run-up Simulation)')
+        ax.view_init(elev=30, azim=-60) # 调整俯仰角和方位角，获得最佳观察视角
 
-        # 限制频率显示范围，避免高频空白太多 (根据实际信号调整)
-        plt.ylim(0, 500) 
-
+        plt.colorbar(surf, shrink=0.5, aspect=10, label='dB')
         plt.show()
-
-
 
         pass
     except Exception as e:
